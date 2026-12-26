@@ -1,0 +1,104 @@
+name: Build
+
+# Pokreće se na svaki push na main i ručno (Actions -> Build -> Run workflow).
+# Na tag v* (npr. v1.0.0) pravi i Release sa APK i IPA fajlom.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Projekat je u podfolderu trmnl-foto/
+defaults:
+  run:
+    working-directory: trmnl-foto
+
+env:
+  APP_NAME: TRMNL Foto
+  ORG: rs.mirko
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generiši Android projekat
+        run: |
+          flutter create --org "$ORG" --project-name trmnl_foto --platforms=android /tmp/scaffold
+          cp -r /tmp/scaffold/android .
+          M=android/app/src/main/AndroidManifest.xml
+          # internet, mDNS i običan http ka ploči u lokalnoj mreži
+          sed -i 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|&\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>|' $M
+          sed -i 's|<application|<application android:usesCleartextTraffic="true"|' $M
+          sed -i "s|android:label=\"trmnl_foto\"|android:label=\"$APP_NAME\"|" $M
+          cat $M
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter build apk --release
+
+      - name: Preimenuj
+        run: cp build/app/outputs/flutter-apk/app-release.apk TRMNL-Foto.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: trmnl-foto/TRMNL-Foto.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generiši iOS projekat
+        run: |
+          flutter create --org "$ORG" --project-name trmnl_foto --platforms=ios /tmp/scaffold
+          cp -r /tmp/scaffold/ios .
+          P=ios/Runner/Info.plist
+          plutil -replace CFBundleDisplayName -string "$APP_NAME" $P
+          plutil -insert NSPhotoLibraryUsageDescription -string "Biraš fotografiju koju šalješ na ploču." $P
+          plutil -insert NSLocalNetworkUsageDescription -string "Aplikacija šalje slike ploči u tvojoj lokalnoj mreži." $P
+          plutil -insert NSBonjourServices -json '["_http._tcp"]' $P
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true,"NSAllowsArbitraryLoads":true}' $P
+
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+
+      - name: Napravi nepotpisan IPA
+        run: |
+          mkdir Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -qr TRMNL-Foto-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: trmnl-foto/TRMNL-Foto-unsigned.ipa
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            TRMNL-Foto.apk
+            TRMNL-Foto-unsigned.ipa
