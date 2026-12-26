@@ -1,0 +1,22 @@
+name: trmnl_foto
+description: Šalje fotografije na TRMNL 7.5" DIY e-ink ploču preko lokalne mreže.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  image_picker: ^1.1.2
+  image: ^4.2.0
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  multicast_dns: ^0.3.2+7
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
